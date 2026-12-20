@@ -67,6 +67,7 @@ export function rrBoard({ store, legacy, D, params, now }) {
     const noonEt = new Date(`${D}T17:00:00Z`);
     const rows = liveRosterRankings(pre, legacy, {
       availability: params.availability, results: { K: params.K, recency: params.recency }, homeAdv: params.homeAdv, now: noonEt,
+      gameday: false, // 影子 v1 冻结的是原算法：不跟着线上换成「交手当天伤病」
     });
     const used = pre.schedule.games.filter((g) => g.type === 'regular' && isScored(g)).map((g) => g.date).sort();
     const byTeam = new Map();

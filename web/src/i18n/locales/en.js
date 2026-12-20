@@ -300,6 +300,11 @@ export default {
       pace: 'Pace',
       paceTip: 'PACE',
       record: '{season} record',
+      sos: 'Opp. rating',
+      sosTip: 'Schedule strength (1): recency-weighted average rating of the opponents played, with their injuries on game day (same as in the record adjustment); higher = tougher opponents, #1 = hardest schedule',
+      owp: 'Opp. win%',
+      owpTip: 'Schedule strength (2): each opponent\'s win% excluding games against this team, averaged per game; higher = tougher opponents, #1 = hardest schedule',
+      sosRank: '#{rank}',
     },
     leader: {
       roster: 'Top roster + results',
@@ -327,7 +332,7 @@ export default {
       healthy: 'Ignore reported injuries',
     },
     note: {
-      formula: 'Rating = roster prior + record adjustment for this season: r = (K·roster prior + n·opponent-adjusted net margin) / (K + n), with K = {k}, i.e. the roster prior is "worth {k} games" and the more games played, the more the results count; opponent adjustment = net margin minus home-court advantage plus the opponent\'s strength in this table; recency weighting: each game is weighted 0.4^(days ago/60), and n is the weighted game count.',
+      formula: 'Rating = roster prior + record adjustment for this season: r = (K·roster prior + n·opponent-adjusted net margin) / (K + n), with K = {k}, i.e. the roster prior is "worth {k} games" and the more games played, the more the results count; opponent adjustment = net margin minus home-court advantage plus the opponent\'s strength; past games are judged with both teams\' injuries on the day they were played, while today\'s injuries only affect current strength; recency weighting: each game is weighted 0.4^(days ago/60), and n is the weighted game count.',
       prior: 'Roster prior: the current roster is allotted 240 minutes by "projected minutes × rotation probability × availability" (expected cap of 38 per player; Out ≈1%, Doubtful ≈6%, Day-to-day ≈54% chance to play, frozen parameters); a player who has not appeared this season and is not on the injury list is treated as outside the rotation; players without an IMP use a shrinkage estimate (not backtested), see the coverage column. Each team\'s legacy Elo plays no part in this table\'s scores. Click a team to see minutes and player contributions.',
       backtest: 'K and the recency weighting were chosen by a leave-one-season-out backtest on 2022-23 to 2025-26 (docs/roster-results-update-verdict.md). ',
       eloBold: 'Game win probabilities and season simulations come from the Elo model',
@@ -335,6 +340,8 @@ export default {
       times: 'Stats time: {stats}; injury report time: {inj}{age}.',
       unknown: 'unknown',
       hoursAgo: { one: ' ({count} hour ago)', other: ' ({count} hours ago)' },
+      sosB: 'Schedule strength: ',
+      sos: 'higher means tougher opponents; the same margin says more against a strong team than a weak one. "Opp. rating" = recency-weighted average rating of the opponents played, with their injuries on game day (exactly what the record adjustment adds back); "Opp. win%" = opponents\' win% excluding games against this team. For both ranks #1 = hardest schedule; teams with no games are unranked; the Cup final is not counted.',
     },
     groupSummary: { one: '{count} team · Top: {team} {score}', other: '{count} teams · Top: {team} {score}' },
     detail: {

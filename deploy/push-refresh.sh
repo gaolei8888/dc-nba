@@ -73,6 +73,10 @@ $NODE scripts/ingest.mjs > "${TMPDIR:-/tmp}/dc-nba-ingest.log" 2>&1 || {
 }
 grep -E "已吸收|用时|赛季快照" "${TMPDIR:-/tmp}/dc-nba-ingest.log" || true
 
+# 已完赛比赛当天的官方伤病（阵容榜评价旧比赛用）。增量，每天 1–3 个请求；失败不影响推送，缺的场次榜单沿用今天的伤病
+log "补当天伤病报告"
+$NODE scripts/gameday-injuries.mjs || log "当天伤病没补全（不影响推送）"
+
 log "本地体检"
 $NODE scripts/check-data.mjs > /dev/null || { $NODE scripts/check-data.mjs; log "体检不过，不推送"; exit 1; }
 

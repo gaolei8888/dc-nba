@@ -57,6 +57,8 @@ function loadStore() {
   const schedule = readJson('schedule.json');
   const meta = readJson('meta.json');
   const injuries = readJson('injuries.json') ?? { players: [], counts: {}, fetchedAt: null };
+  // 已完赛比赛当天的官方伤病（scripts/gameday-injuries.mjs）；没有就按今天的伤病评价旧比赛（原算法）
+  const gamedayInjuries = readJson('gameday-injuries.json');
   // 五档位置（ESPN fantasy）：没有就只显示三类位置
   const positions = readJson('positions.json') ?? { byPlayerId: {}, fetchedAt: null };
   const gameday = readJson('gameday.json') ?? { season: null, games: [] };
@@ -71,7 +73,7 @@ function loadStore() {
   if (!teams || !players || !schedule || !meta) {
     throw new Error('数据缺失，请先运行  npm run ingest');
   }
-  store = { teams, players, schedule, meta, injuries, gameday, odds, impactModel, paper, positions };
+  store = { teams, players, schedule, meta, injuries, gamedayInjuries, gameday, odds, impactModel, paper, positions };
   clearCaches();
   modelCache = new Map();
   console.log(`数据已加载: ${teams.length} 队 / ${players.length} 人 / ${schedule.games.length} 场 (${meta.priorSeason} → ${meta.targetSeason})`);
