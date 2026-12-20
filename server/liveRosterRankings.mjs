@@ -124,7 +124,31 @@ export const INJURY_STALE_HOURS = 36;
 export function seasonResults(store, homeAdv = DEFAULT_PARAMS.homeAdv) {
   return (store.schedule?.games ?? [])
     .filter((g) => g.type === 'regular' && Number.isFinite(g.homeScore) && Number.isFinite(g.awayScore))
-    .map((g) => ({ homeId: g.homeId, awayId: g.awayId, date: g.date, margin: g.homeScore - g.awayScore, hca: g.neutral ? 0 : homeAdv }));
+    .map((g) => ({ homeId: g.homeId, awayId: g.awayId, date: g.date, margin: g.homeScore - g.awayScore, hca: g.neutral ? 0 : homeAdv, gameId: g.gameId }));
+}
+
+/**
+ * 对手胜率（赛程强度之二，只展示）：本队每场取对手除去与本队交手后的胜率，按场平均（同一对手打几场就算几次）。
+ * games 同 seasonResults；对手除了本队没打过别人的那几场不计；返回 teamId → 胜率|null，没打过比赛的队不在表里。
+ */
+export function opponentWinPct(games) {
+  const rec = new Map(); // teamId → { w, n, vs: oppId → { w, n } }
+  const add = (id, opp, win) => {
+    const r = rec.get(id) ?? rec.set(id, { w: 0, n: 0, vs: new Map() }).get(id);
+    const v = r.vs.get(opp) ?? r.vs.set(opp, { w: 0, n: 0 }).get(opp);
+    r.w += win; r.n += 1; v.w += win; v.n += 1;
+  };
+  for (const g of games) { add(g.homeId, g.awayId, g.margin > 0); add(g.awayId, g.homeId, g.margin < 0); }
+  const out = new Map();
+  for (const [id, r] of rec) {
+    let sum = 0; let n = 0;
+    for (const [opp, { n: met }] of r.vs) {
+      const o = rec.get(opp); const h = o.vs.get(id);
+      if (o.n > h.n) { sum += (met * (o.w - h.w)) / (o.n - h.n); n += met; }
+    }
+    out.set(id, n ? sum / n : null);
+  }
+  return out;
 }
 
 /**
@@ -139,17 +163,21 @@ export function seasonResults(store, homeAdv = DEFAULT_PARAMS.homeAdv) {
  * 第二步 战绩修正（roster-results-update）：total = (K·priorTotal + Σw·对手调整净胜分)/(K + Σw)，
  *   w 为近期加权；K 与加权由留一赛季回测选出（docs/roster-results-update-verdict.md）。resultsAdj = total − priorTotal。
  *   对手强度取同一张后验榜（SRS 式迭代）。
+ *   评价旧比赛用两队「交手当天」的伤病（store.gamedayInjuries，gameday=true）：名单、分钟、IMP 仍用今天的，只换伤病状态，
+ *   所以 IMP 随本季更新时不会与赛果修正重复计分。今天的伤病与手动缺阵只影响「现在多强」，不改写对旧比赛的评价。
+ *   某队那天没有报告 → 用今天的伤病代替；完全没有这份数据或 gameday=false → 原算法。回测见 docs/roster-gameday-verdict.md。
  * 按队隔离：某队先验算不出来只影响该队（priorTotal/total=null + error），其余照常排名；均值只用算得出的队；
  *   与该队的比赛不进战绩修正（对手强度未知），其余比赛照用。
  */
 export function liveRosterRankings(store, legacyRows, {
-  out = {}, availability = 'reported', results = RESULTS, homeAdv = DEFAULT_PARAMS.homeAdv, now = new Date(),
+  out = {}, availability = 'reported', results = RESULTS, homeAdv = DEFAULT_PARAMS.homeAdv, now = new Date(), gameday = true,
 } = {}) {
   if (!['reported', 'healthy'].includes(availability)) throw new Error('Unknown roster availability mode');
   const status = new Map(availability === 'reported'
     ? (store.injuries?.players ?? []).map((p) => [p.playerId, p.status]) : []);
   const listed = new Set((store.injuries?.players ?? []).map((p) => p.playerId));
   const projections = new Map();
+  const dayInputs = new Map(); // playerId → rotationMinutes 的输入（按当天伤病重算轮换概率用）
   const priors = impactPriors(store);
   for (const t of store.teams) {
     const roster = store.players.filter((p) => p.onRoster && p.teamId === t.teamId);
@@ -163,6 +191,8 @@ export function liveRosterRankings(store, legacyRows, {
       const estimate = impact == null ? estimateImpact(p, priors) : null;
       const rm = rotationMinutes({ priorMpg: priorRole ? p.min : null, curMpg: currentRole ? p.cur.min : null,
         n: currentRole ? p.cur.gp : 0, teamGames, listed: listed.has(p.playerId) });
+      dayInputs.set(p.playerId, { priorMpg: priorRole ? p.min : null, curMpg: currentRole ? p.cur.min : null,
+        n: currentRole ? p.cur.gp : 0, teamGames });
       return {
         playerId: p.playerId, name: p.name,
         projectedMinutes: rm.minutes, rotation: rm.rotation, minutesSource: rm.minutesSource,
@@ -228,10 +258,47 @@ export function liveRosterRankings(store, legacyRows, {
   const teamPriors = new Map(rows.filter((r) => Number.isFinite(r.prior)).map((r) => [r.teamId, r.prior]));
   // 近期加权以「今天」（美东日期，与赛程 date 同口径）为基准
   const asOf = new Date(now.getTime() - 4 * 3600 * 1000).toISOString().slice(0, 10);
-  const post = resultsUpdate(teamPriors, seasonResults(store, homeAdv), results.K,
+  const games = seasonResults(store, homeAdv);
+  const dayGames = gameday && store.gamedayInjuries?.games && store.gamedayInjuries.season === store.meta.targetSeason
+    ? store.gamedayInjuries.games : null;
+  /** 今天的名单 × 某天的官方伤病状态 → 阵容先验；statuses 为空 = 那天没有报告，用今天的伤病 */
+  const dayPrior = (teamId, statuses) => {
+    const t = projections.get(teamId);
+    if (!t || t.error) return null;
+    const rot = projectExpectedRotation(t.players.map((p) => {
+      if (!statuses) return { ...p, availability: availability === 'healthy' ? 1 : p.availability };
+      const s = statuses[p.playerId] ?? null;
+      const rm = rotationMinutes({ ...dayInputs.get(p.playerId), listed: listed.has(p.playerId) || (s !== null && s !== 'Available') });
+      return { ...p, projectedMinutes: rm.minutes, rotation: rm.rotation, availability: playProbability(s) };
+    }));
+    return rosterRating(rot) * t.pace / 100 - mean.expected;
+  };
+  let dayKnown = 0;
+  if (dayGames) {
+    const fallback = new Map();
+    for (const g of games) {
+      const side = (teamId) => {
+        const st = dayGames[g.gameId]?.[teamId]?.statuses;
+        if (st) { dayKnown += 1; return dayPrior(teamId, st); }
+        if (!fallback.has(teamId)) fallback.set(teamId, dayPrior(teamId, null));
+        return fallback.get(teamId);
+      };
+      g.dayHome = side(g.homeId); g.dayAway = side(g.awayId);
+    }
+    // 各天的联盟平均健康程度不同，去掉统一的偏移：对总分没有影响（主客同加同减），只让「对手强度」与今天的榜同一零点
+    const gaps = games.flatMap((g) => [[g.homeId, g.dayHome], [g.awayId, g.dayAway]])
+      .filter(([id, v]) => v !== null && teamPriors.has(id)).map(([id, v]) => v - teamPriors.get(id));
+    const shift = gaps.length ? gaps.reduce((a, v) => a + v, 0) / gaps.length : 0;
+    for (const g of games) { if (g.dayHome !== null) g.dayHome -= shift; if (g.dayAway !== null) g.dayAway -= shift; }
+  }
+  const post = resultsUpdate(teamPriors, games, results.K,
     { recency: results.recency ? { ...results.recency, asOf } : null });
+  // 赛程强度（只展示，追加在行尾）：对手强度 = 战绩修正里对手后验强度的近期加权平均；对手胜率见 opponentWinPct
+  const owp = opponentWinPct(games);
+  const sosOf = (teamId, oppRating) => ({ oppRating: oppRating == null ? null : round(oppRating),
+    oppWinPct: owp.get(teamId) == null ? null : Math.round(owp.get(teamId) * 1000) / 1000 });
   const final = rows.map(({ prior, ...row }) => {
-    if (!Number.isFinite(prior)) return row;
+    if (!Number.isFinite(prior)) return { ...row, sos: sosOf(row.teamId, null) };
     const p = post.get(row.teamId);
     return { ...row, total: round(p.rating), priorTotal: round(prior), resultsAdj: round(p.rating - prior),
       modelDelta: round(p.rating - row.legacyTotal),
@@ -239,7 +306,8 @@ export function liveRosterRankings(store, legacyRows, {
         k: results.K, recency: results.recency ?? null, asOf, games: p.n, effectiveGames: round(p.weight),
         priorWeight: round(p.priorWeight),
         adjResult: p.adjResult == null ? null : round(p.adjResult), homeAdv,
-      } } };
+        ...(dayGames ? { gamedayCoverage: games.length ? round(dayKnown / (2 * games.length)) : null } : {}),
+      } }, sos: sosOf(row.teamId, p.oppRating) };
   });
   final.sort((a, b) => (b.total ?? -Infinity) - (a.total ?? -Infinity) || a.teamId - b.teamId);
   return final.map((row, i) => ({ ...row, rank: row.total == null ? null : i + 1 }));

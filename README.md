@@ -919,7 +919,7 @@ GET 接口可用 `?out={"teamId":[playerId]}`（JSON 字符串）传入缺阵名
 阵容先验只取现役名单，按「出场时预计分钟 × 轮换概率 × 伤病出场概率」分配全队 240 分钟（单人期望上限 38，见 `docs/roster-fixes-batch1-verdict.md`），
 再汇总球员 IMP，减去同一伤病口径下的联盟均值；某队算不出来只影响该队。本季 IMP 按 K=38 场收缩。
 缺失 IMP 的球员用统计栏 SPM 估计（新秀先验 −0.67），标为「未验证」；常数由 `node scripts/roster-shrinkage.mjs` 拟合。表中显示覆盖率；点击球队可核对分钟和贡献。
-`rankingModel=roster&availability=reported` 计入快照中确定缺阵球员，`availability=healthy` 忽略已报伤病；两种模式均保留手动缺阵。
+`rankingModel=roster&availability=reported` 计入快照中确定缺阵球员，`availability=healthy` 忽略已报伤病；两种模式均保留手动缺阵。评价已打完的比赛时两种模式都用交手当天的官方伤病（`data/gameday-injuries.json`，见 docs/roster-gameday-verdict.md），没有这份数据时退回用今天的伤病。
 可切换「旧 Elo 对照」，比赛预测与模拟仍使用原模型。回测（先验用上述新分钟口径）中新榜比只看阵容显著更准（留一赛季 log loss −0.027），比旧 Elo 低 0.006（留一赛季区间不含 0，最终留出季 −0.004 区间含 0），优势很小。
 
 ## 数据更新

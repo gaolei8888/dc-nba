@@ -24,3 +24,10 @@ export function competitionRanks(values) {
   }
   return out;
 }
+
+/** 按 valueOf 从大到小的并列名次（数值最大者第 1）：rowKey → 名次，缺值的行不在表里 */
+export function ranksBy(rows, valueOf, rowKey) {
+  const sorted = rows.filter((r) => valueOf(r) != null).sort((a, b) => valueOf(b) - valueOf(a));
+  const ranks = competitionRanks(sorted.map(valueOf));
+  return new Map(sorted.map((r, i) => [rowKey(r), ranks[i]]));
+}

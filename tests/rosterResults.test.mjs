@@ -114,7 +114,7 @@ test('阵容榜：只计已完赛常规赛，季前赛与未开赛不算', () =>
   assert.deepEqual(g, [
     { homeId: 2, awayId: 1, date: '2026-10-21', margin: 30, hca: 1.6 },
     { homeId: 2, awayId: 1, date: '2026-10-21', margin: -10, hca: 0 },
-  ]);
+  ].map((x, i) => ({ ...x, gameId: g[i].gameId })));
 });
 
 test('阵容榜：没有赛果时 total = priorTotal；有赛果时按 K 修正并可改变名次', () => {

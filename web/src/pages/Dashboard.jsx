@@ -9,6 +9,7 @@ import { useI18n } from '../i18n/react.jsx';
 import { tzToday, DIV_CODES } from '../i18n/fmt.js';
 import { renderMsg, rosterSourceMsg } from '../i18n/msg.js';
 import { gameDay, nextGameDay } from '../lib/gameDays.js';
+import { ranksBy } from '../lib/rank.js';
 
 /** 伤病快照的年龄（小时，按当前时间算；服务端结果有缓存，所以在界面里算） */
 const ageHours = (iso) => (iso ? (Date.now() - Date.parse(iso)) / 3600e3 : null);
@@ -74,6 +75,11 @@ export default function Dashboard() {
     }),
   ].filter(Boolean);
 
+  // 赛程强度名次：全联盟（分组时也按 30 队排），数值越高第 1，缺值不排
+  const sosRanks = Object.fromEntries(['oppRating', 'oppWinPct'].map((k) => [k, ranksBy(rankings, (r) => r.sos?.[k], (r) => r.teamId)]));
+  const sosCell = (r, k, text) => (r.sos?.[k] == null ? <span className="dim">—</span>
+    : <span className="mono">{text}<span className="dim"> {t('dashboard.col.sosRank', { rank: sosRanks[k].get(r.teamId) })}</span></span>);
+
   const cols = [
     {
       key: 'rank', label: '#', width: 38,
@@ -99,7 +105,16 @@ export default function Dashboard() {
       key: "total", label: <Th abbr="RTG" label={rosterMode ? t('dashboard.col.rtgRoster') : t('dashboard.col.rtg')} />, title: rosterMode ? t('dashboard.col.rtgRosterTip') : t('dashboard.col.rtgTip'), width: 92,
       render: (r) => <b className={signClass(r.total)}>{signed(r.total, 2)}</b>,
     },
+    // 战绩与赛程强度紧跟评分：一眼看出「战绩好但排名低」是不是因为对手弱
+    {
+      key: 'record', label: t('dashboard.col.record', { season: meta.displayCurrent ? meta.targetSeason : meta.priorSeason }), width: 90,
+      render: (r) => <span className="mono dim">{r.record ?? r.priorRecord}</span>,
+    },
     ...(rosterMode ? [
+      { key: 'oppRating', label: <Th abbr="SOS" label={t('dashboard.col.sos')} />, title: t('dashboard.col.sosTip'), width: 92,
+        value: (r) => r.sos?.oppRating, render: (r) => sosCell(r, 'oppRating', signed(r.sos?.oppRating, 2)) },
+      { key: 'oppWinPct', label: <Th abbr="OWP" label={t('dashboard.col.owp')} />, title: t('dashboard.col.owpTip'), width: 92,
+        value: (r) => r.sos?.oppWinPct, render: (r) => sosCell(r, 'oppWinPct', num(r.sos?.oppWinPct, 3).replace(/^0(?=\.)/, '')) },
       { key: 'priorTotal', label: <Th abbr="PRI" label={t('dashboard.col.pri')} />, width: 82, title: t('dashboard.col.priTip'),
         render: (r) => <span className={signClass(r.priorTotal)}>{signed(r.priorTotal, 2)}</span> },
       { key: 'resultsAdj', label: <Th abbr="RES" label={t('dashboard.col.res')} />, width: 82,
@@ -129,10 +144,6 @@ export default function Dashboard() {
     { key: "offRtg", label: <Th abbr="ORtg" label={t('dashboard.col.ortg')} />, title: t('dashboard.col.ortgTip'), width: 64, render: (r) => num(r.offRtg) },
     { key: "defRtg", label: <Th abbr="DRtg" label={t('dashboard.col.drtg')} />, title: t('dashboard.col.drtgTip'), width: 64, render: (r) => num(r.defRtg) },
     { key: "pace", label: <Th abbr="PACE" label={t('dashboard.col.pace')} />, title: t('dashboard.col.paceTip'), width: 64, render: (r) => num(r.pace) },
-    {
-      key: 'record', label: t('dashboard.col.record', { season: meta.displayCurrent ? meta.targetSeason : meta.priorSeason }), width: 90,
-      render: (r) => <span className="mono dim">{r.record ?? r.priorRecord}</span>,
-    },
   ];
 
   return (
@@ -180,6 +191,7 @@ export default function Dashboard() {
         {rosterMode && <p className="note" style={{ marginBottom: 14 }}>
           {t('dashboard.note.formula', { k: rp?.results?.k ?? '—' })}<br />
           {t('dashboard.note.prior')}<br />
+          <b>{t('dashboard.note.sosB')}</b>{t('dashboard.note.sos')}<br />
           {t('dashboard.note.backtest')}<b>{t('dashboard.note.eloBold')}</b>{t('dashboard.note.eloAfter')}
           {t('dashboard.note.times', {
             stats: meta.statsFetchedAt ?? meta.fetchedAt,
