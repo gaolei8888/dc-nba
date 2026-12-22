@@ -1,6 +1,7 @@
 import { projectExpectedRotation, rosterRating, healthyRosterRating } from './rosterProjection.mjs';
 import { rotationMinutes, playProbability } from './rotationMinutes.mjs';
 import { REPLACEMENT_IMP } from './ratings.mjs';
+import { boardInjuryStatuses } from './staleInjuries.mjs';
 import { apply as spmOf } from './impact.mjs';
 import { resultsUpdate, RESULTS } from './rosterResults.mjs';
 import { DEFAULT_PARAMS } from './predict.mjs';
@@ -173,8 +174,9 @@ export function liveRosterRankings(store, legacyRows, {
   out = {}, availability = 'reported', results = RESULTS, homeAdv = DEFAULT_PARAMS.homeAdv, now = new Date(), gameday = true,
 } = {}) {
   if (!['reported', 'healthy'].includes(availability)) throw new Error('Unknown roster availability mode');
-  const status = new Map(availability === 'reported'
-    ? (store.injuries?.players ?? []).map((p) => [p.playerId, p.status]) : []);
+  // 上一场留下的缺阵条目（轮休、回归日 ≤ 下一场）降级，见 staleInjuries.mjs
+  const board = boardInjuryStatuses(store.injuries?.players ?? [], store.schedule?.games ?? [], now);
+  const status = availability === 'reported' ? board.status : new Map();
   const listed = new Set((store.injuries?.players ?? []).map((p) => p.playerId));
   const projections = new Map();
   const dayInputs = new Map(); // playerId → rotationMinutes 的输入（按当天伤病重算轮换概率用）
@@ -220,6 +222,8 @@ export function liveRosterRankings(store, legacyRows, {
   const info = { experimental: true, fetchedAt: store.meta.fetchedAt, injuryFetchedAt, availability,
     // 伤病快照比统计快照旧多少小时；缺失或超过阈值即 injuryStale（界面另按当前时间算一次）
     injuryLagHours: lagH === null ? null : round(lagH),
+    // 上一场留下、已降级的缺阵条目数（staleInjuries.mjs）
+    ...(availability === 'reported' && board.downgraded.length ? { staleInjuryDowngrades: board.downgraded.length } : {}),
     injuryStale: availability === 'reported' && (lagH === null || lagH > INJURY_STALE_HOURS),
     injuryStaleHours: INJURY_STALE_HOURS,
     // 没有 IMP 模型（data/impact-model.json）时缺 IMP 的人全部退回替补级 −0.5——不再静默
