@@ -18,8 +18,14 @@
  * 验证码破解、轮换伪造身份的 UA、指纹伪装库——那是对抗，不是礼貌，不在本项目范围内。
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// 线上服务器（gpu.tzspace.cn）IPv6 不通，连 NBA 的 Akamai 节点 TCP 握手约 330ms。
+// node 的 fetch 双栈轮询默认每个地址只等 250ms：IPv6 超时、IPv4 也来不及，整次请求报 ETIMEDOUT
+// （2026-12-23 实测，宿主机 curl 正常）。放宽到 2 秒，本地与 GB10 不受影响。
+if (net.getDefaultAutoSelectFamilyAttemptTimeout() < 2000) net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 /** 和本机实际安装的 Chrome 大版本对齐；升级 Chrome 后跟着改，全站点只认这一个身份 */
 export const CHROME_MAJOR = 156;
