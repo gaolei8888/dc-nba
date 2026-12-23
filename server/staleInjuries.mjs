@@ -29,14 +29,44 @@ export function staleOutStatus(entry, games, now = new Date()) {
   return /^rest$/i.test(entry.type ?? '') ? 'Probable' : 'dayToDay';
 }
 
-/** playerId → 榜单用的状态（旧条目已降级）；返回 { status: Map, downgraded: [...] } */
-export function boardInjuryStatuses(players, games, now = new Date()) {
+/** teamId → 下一场还没开打的比赛（按开赛时间） */
+export function nextGames(games, now = new Date()) {
+  const t = now.getTime(); const out = new Map();
+  for (const g of games ?? []) {
+    const start = Date.parse(g.dateTimeUtc);
+    if (!Number.isFinite(start) || start <= t) continue;
+    for (const id of [g.homeId, g.awayId]) {
+      const cur = out.get(id);
+      if (!cur || start < Date.parse(cur.dateTimeUtc)) out.set(id, g);
+    }
+  }
+  return out;
+}
+
+/**
+ * 榜单用的伤病状态：playerId → 状态。
+ *   1. 某队下一场的官方名单已交（data/next-injuries.json，scripts/next-injuries.mjs）：该队以官方为准，
+ *      名单上没有的人 = 健康；状态是官方的 Out/Doubtful/Questionable/Probable/Available。
+ *      只认 gameId 与现在的下一场相同的条目，比赛开打后旧条目自然失效。
+ *   2. 其余队用 ESPN，上一场留下的缺阵条目按 staleOutStatus 降级。
+ * roster：[{ playerId, teamId }]（现役名单），用来把官方覆盖队的 ESPN 条目整队换掉。
+ * 返回 { status: Map, downgraded: [...], officialTeams: [teamId...] }
+ */
+export function boardInjuryStatuses(players, games, now = new Date(), { official = null, roster = [] } = {}) {
   const status = new Map();
   const downgraded = [];
+  const next = nextGames(games, now);
+  const officialTeams = new Set(Object.entries(official?.teams ?? {})
+    .filter(([id, e]) => e?.gameId && next.get(Number(id))?.gameId === e.gameId).map(([id]) => Number(id)));
   for (const p of players ?? []) {
+    if (officialTeams.has(p.teamId)) continue;
     const s = staleOutStatus(p, games ?? [], now);
     if (s) downgraded.push({ playerId: p.playerId, teamId: p.teamId, name: p.name, from: p.status, to: s, type: p.type, returnDate: p.returnDate });
     status.set(p.playerId, s ?? p.status);
   }
-  return { status, downgraded };
+  for (const r of roster) if (officialTeams.has(r.teamId)) status.delete(r.playerId);
+  for (const id of officialTeams) {
+    for (const [pid, st] of Object.entries(official.teams[id].statuses ?? {})) status.set(Number(pid), st);
+  }
+  return { status, downgraded, officialTeams: [...officialTeams] };
 }
