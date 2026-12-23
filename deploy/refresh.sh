@@ -125,6 +125,14 @@ case "$MODE" in
     ;;
 esac
 
+# 各队下一场的 NBA 官方伤病名单（scripts/next-injuries.mjs → data/next-injuries.json）。
+# 要 pdftotext，所以用 dc-nba 镜像（装了 poppler）跑，不用 node:alpine。熔断状态存在 data/raw/，跨次保留。
+# 拿不到不要紧：沿用旧文件，榜单只认 gameId 还对得上下一场的条目，其余队用 ESPN。
+mkdir -p "$DIR/data/raw"
+timeout 180 docker run --rm --user "$(id -u):$(id -g)" -e FETCH_STATE_FILE=/state/fetch-state.json \
+  -v "$DIR/data/raw:/state" -v "$STAGE:/app" -w /app --entrypoint node dc-nba-dc-nba:latest scripts/next-injuries.mjs \
+  || log "官方伤病（下一场）没拿到（不影响刷新）"
+
 log "数据体检"
 node_in node scripts/check-data.mjs
 node_in node -e '

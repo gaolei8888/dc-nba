@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { staleOutStatus, boardInjuryStatuses } from '../server/staleInjuries.mjs';
+import { staleOutStatus, boardInjuryStatuses, nextGames } from '../server/staleInjuries.mjs';
 
 const SAS = 1610612759;
 // 21 日主场打雄鹿（美东 19:00 = 22 日 00:00Z），下一场 23 日客场打篮网
@@ -44,4 +44,35 @@ test('boardInjuryStatuses：只改旧条目，并列出被降级的人', () => {
   assert.equal(status.get(1), 'Probable');
   assert.equal(status.get(2), 'out');
   assert.deepEqual(downgraded.map((d) => [d.playerId, d.from, d.to]), [[1, 'out', 'Probable']]);
+});
+
+test('官方名单已交的队：以官方为准，名单外的人算健康，ESPN 条目整队换掉', () => {
+  const espn = [entry(), entry({ playerId: 2, type: 'Hamstring', returnDate: '2027-01-06', since: '2026-12-14T17:28Z' }),
+    { playerId: 9, teamId: 77, status: 'out', type: 'Knee', returnDate: '2027-02-01', since: '2026-12-01T00:00Z' }];
+  const official = { teams: { [SAS]: { gameId: 'g2', statuses: { 2: 'Out', 3: 'Questionable' } } } };
+  const g = [{ ...games[0], gameId: 'g1' }, { ...games[1], gameId: 'g2' }];
+  const roster = [{ playerId: 1, teamId: SAS }, { playerId: 2, teamId: SAS }, { playerId: 3, teamId: SAS }, { playerId: 9, teamId: 77 }];
+  const { status, downgraded, officialTeams } = boardInjuryStatuses(espn, g, now, { official, roster });
+  assert.deepEqual(officialTeams, [SAS]);
+  assert.equal(status.has(1), false);          // ESPN 的轮休条目被官方名单盖掉：官方没列 = 健康
+  assert.equal(status.get(2), 'Out');
+  assert.equal(status.get(3), 'Questionable');
+  assert.equal(status.get(9), 'out');          // 没有官方名单的队照用 ESPN
+  assert.equal(downgraded.length, 0);
+});
+
+test('官方条目的 gameId 对不上现在的下一场（比赛已开打）→ 不用，退回 ESPN', () => {
+  const official = { teams: { [SAS]: { gameId: 'g1', statuses: {} } } };
+  const g = [{ ...games[0], gameId: 'g1' }, { ...games[1], gameId: 'g2' }];
+  const { status, officialTeams } = boardInjuryStatuses([entry()], g, now, { official, roster: [{ playerId: 1, teamId: SAS }] });
+  assert.deepEqual(officialTeams, []);
+  assert.equal(status.get(1), 'Probable');
+});
+
+test('nextGames：每队取最早一场还没开打的比赛', () => {
+  const g = [{ ...games[0], gameId: 'g1' }, { ...games[1], gameId: 'g2' },
+    { homeId: SAS, awayId: 3, date: '2026-12-26', dateTimeUtc: '2026-12-27T00:00:00Z', gameId: 'g3' }];
+  const n = nextGames(g, now);
+  assert.equal(n.get(SAS).gameId, 'g2');
+  assert.equal(n.get(1), undefined);
 });

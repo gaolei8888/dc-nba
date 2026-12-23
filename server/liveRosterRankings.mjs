@@ -174,10 +174,11 @@ export function liveRosterRankings(store, legacyRows, {
   out = {}, availability = 'reported', results = RESULTS, homeAdv = DEFAULT_PARAMS.homeAdv, now = new Date(), gameday = true,
 } = {}) {
   if (!['reported', 'healthy'].includes(availability)) throw new Error('Unknown roster availability mode');
-  // 上一场留下的缺阵条目（轮休、回归日 ≤ 下一场）降级，见 staleInjuries.mjs
-  const board = boardInjuryStatuses(store.injuries?.players ?? [], store.schedule?.games ?? [], now);
+  // 下一场官方名单已交的队以官方为准；其余用 ESPN，上一场留下的缺阵条目降级。见 staleInjuries.mjs
+  const board = boardInjuryStatuses(store.injuries?.players ?? [], store.schedule?.games ?? [], now, {
+    official: store.nextInjuries, roster: store.players.filter((p) => p.onRoster) });
   const status = availability === 'reported' ? board.status : new Map();
-  const listed = new Set((store.injuries?.players ?? []).map((p) => p.playerId));
+  const listed = new Set([...(store.injuries?.players ?? []).map((p) => p.playerId), ...board.status.keys()]);
   const projections = new Map();
   const dayInputs = new Map(); // playerId → rotationMinutes 的输入（按当天伤病重算轮换概率用）
   const priors = impactPriors(store);
@@ -224,6 +225,8 @@ export function liveRosterRankings(store, legacyRows, {
     injuryLagHours: lagH === null ? null : round(lagH),
     // 上一场留下、已降级的缺阵条目数（staleInjuries.mjs）
     ...(availability === 'reported' && board.downgraded.length ? { staleInjuryDowngrades: board.downgraded.length } : {}),
+    ...(availability === 'reported' && board.officialTeams.length
+      ? { officialInjuryTeams: board.officialTeams.length, officialInjuryReport: store.nextInjuries?.report ?? null } : {}),
     injuryStale: availability === 'reported' && (lagH === null || lagH > INJURY_STALE_HOURS),
     injuryStaleHours: INJURY_STALE_HOURS,
     // 没有 IMP 模型（data/impact-model.json）时缺 IMP 的人全部退回替补级 −0.5——不再静默
